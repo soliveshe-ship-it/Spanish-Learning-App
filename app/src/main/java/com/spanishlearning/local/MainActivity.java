@@ -42,21 +42,19 @@ public class MainActivity extends Activity {
     private void upgradeStatus(String msg){js("window.nativeUpgradeStatus("+JSONObject.quote(msg)+")");}
     private void openExternal(String url){runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){upgradeStatus("无法打开浏览器，请检查设备设置。");}});}
     private void startLogin(String method){
+        if(!"email".equals(method)&&!"phone".equals(method)&&!"login".equals(method))return;
         if(loginBusy)return;
         if(!"guest".equals(accountId)){accountStatus(null,"请先退出当前账号。");return;}
         try{
             JSONObject c=readConfig();String issuer=c.optString("issuer"),client=c.optString("client_id");
             if(issuer.isEmpty()||client.isEmpty()){accountStatus(null,"认证服务尚未配置；请联系管理员，仍可离线学习。");return;}
             if(!issuer.startsWith("https://"))throw new Exception("HTTPS required");
-            if("wechat".equals(method)&&!c.optBoolean("wechat_web_enabled",false)){accountStatus(null,"微信直接登录尚未开通，需要微信开放平台移动应用授权。");return;}
             loginBusy=true;accountStatus(null,"正在打开安全认证页面…");
             if(auth==null)auth=new net.openid.appauth.AuthorizationService(this);
             net.openid.appauth.AuthorizationServiceConfiguration.fetchFromIssuer(Uri.parse(issuer),(cfg,err)->runOnUiThread(()->{
                 if(cfg==null||err!=null){loginBusy=false;accountStatus(null,"无法连接认证服务，请检查网络与配置。");return;}
                 try{java.util.Map<String,String> extra=new java.util.HashMap<>();
                     if("email".equals(method)||"phone".equals(method)){extra.put("first_screen","identifier:sign_up");extra.put("identifier",method);}
-                    if("google".equals(method))extra.put("direct_sign_in","social:google");
-                    if("wechat".equals(method))extra.put("direct_sign_in","social:"+c.optString("wechat_connector","wechat"));
                     net.openid.appauth.AuthorizationRequest req=new net.openid.appauth.AuthorizationRequest.Builder(cfg,client,net.openid.appauth.ResponseTypeValues.CODE,Uri.parse(CALLBACK)).setScope("openid profile email phone").setPrompt("login").setAdditionalParameters(extra).build();
                     startActivityForResult(auth.getAuthorizationRequestIntent(req),LOGIN);
                 }catch(Exception e){loginBusy=false;accountStatus(null,"无法启动安全登录。");}
