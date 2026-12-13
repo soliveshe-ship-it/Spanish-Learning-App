@@ -6,8 +6,11 @@ android {
         applicationId 'com.spanishlearning.local'
         minSdk 26
         targetSdk 35
-        versionCode 5
-        versionName '1.4'
+        versionCode 6
+        versionName '1.5'
+        manifestPlaceholders = [appAuthRedirectScheme: 'com.spanishlearning.local']
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
+
+dependencies { implementation 'net.openid:appauth:0.11.1' }
