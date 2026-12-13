@@ -27,3 +27,23 @@ jobs:
         with:
           name: SpanishLearning-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+  publish:
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v1.5]') }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SpanishLearning-APK
+          path: release-apk
+      - name: Publish requested V1.5 release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mv release-apk/app-debug.apk release-apk/SpanishLearning-v1.5.apk
+          gh release create v1.5 release-apk/SpanishLearning-v1.5.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V1.5" --notes "Chinese, English and Spanish interface follows the native language setting. Email and phone registration and standard sign-in are retained; Google and WeChat sign-in entry points are removed. Android debug-signed APK; device installation, authentication provider configuration and upgrade compatibility still require verification."
