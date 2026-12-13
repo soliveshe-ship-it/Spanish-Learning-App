@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
     private boolean loginBusy=false;
     private static final int LOGIN=103;
     private static final String CALLBACK="com.spanishlearning.local://com.spanishlearning.local/callback";
-    private static final String VERSIONS="https://github.com/soliveshe-ship-it/Spanish-Learning-App/actions";
+    private static final String VERSIONS="https://github.com/soliveshe-ship-it/Spanish-Learning-App/releases";
     private String versionUrl=VERSIONS;
     private String accountId="guest";
     private JSONObject readConfig() throws Exception {try(InputStream in=getAssets().open("auth-config.json")){return new JSONObject(readText(in));}}
@@ -171,9 +171,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void openVersions(){openExternal(versionUrl);}
         @JavascriptInterface public void checkUpgrade(){new Thread(()->{try{
             JSONObject r=getJson("https://api.github.com/repos/soliveshe-ship-it/Spanish-Learning-App/releases/latest",null);String tag=r.optString("tag_name");String url=r.optString("html_url");if(url.startsWith("https://github.com/soliveshe-ship-it/Spanish-Learning-App/releases/"))versionUrl=url;
-            String[] v=tag.replaceFirst("^[vV]","").split("\\.");boolean newer=Integer.parseInt(v[0])>1||(Integer.parseInt(v[0])==1&&v.length>1&&Integer.parseInt(v[1])>5);
-            upgradeStatus(newer?"发现新版本 "+tag+"，点击查看版本下载安装。":"当前版本 V1.5；最新发布 "+tag+"。");
-        }catch(Exception e){versionUrl=VERSIONS;upgradeStatus("未能确认正式发布版本，请点击查看版本与安装包（GitHub Actions）。");}}).start();}
+            String[] v=tag.replaceFirst("^[vV]","").split("\\.");boolean newer=Integer.parseInt(v[0])>1||(Integer.parseInt(v[0])==1&&v.length>1&&Integer.parseInt(v[1])>6);
+            upgradeStatus(newer?"发现新版本 "+tag+"，点击查看版本下载安装。":"当前版本 V1.6；最新发布 "+tag+"。");
+        }catch(Exception e){versionUrl=VERSIONS;upgradeStatus("未能确认正式发布版本，请点击查看版本与安装包（GitHub Releases）。");}}).start();}
         @JavascriptInterface public void exportBackup(String json) { runOnUiThread(() -> {
             pendingBackup=json; Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("application/json"); i.putExtra(Intent.EXTRA_TITLE,"language_learning_backup.json");
             try { startActivityForResult(i,EXPORT); } catch(Exception e){ backupStatus("无法打开备份文件选择器",true); }
