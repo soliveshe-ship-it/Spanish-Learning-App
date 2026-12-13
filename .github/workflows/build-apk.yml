@@ -66,19 +66,59 @@ jobs:
               await check('zh-CN','zh','en','语言记忆助手','刷新','学习与语音设置');
               await page.locator('#targetLang').selectOption('es');
               assert.equal(await page.locator('#known').textContent(),initialKnown);
+              await page.evaluate(()=>{
+                window.updateCalls=[];
+                window.AndroidApp={stop(){},voices(){return '[]';},checkUpgrade(){updateCalls.push('check');},startUpgrade(){updateCalls.push('start');}};
+              });
+              await page.locator('#upgrade').click();
+              assert.equal(await page.locator('#installUpgrade').isVisible(),false);
+              await page.evaluate(()=>nativeUpgradeState('available','v1.8',0));
+              assert.equal(await page.locator('#installUpgrade').textContent(),'立即升级');
+              assert.equal(await page.locator('#installUpgrade').isVisible(),true);
+              await page.locator('#installUpgrade').click();
+              assert.deepEqual(await page.evaluate(()=>updateCalls),['check','start']);
+              await page.evaluate(()=>nativeUpgradeState('downloading','v1.8',42));
+              assert.equal(await page.locator('#upgradeProgress').isVisible(),true);
+              assert.equal(await page.locator('#upgradeProgress').evaluate(e=>e.value),42);
+              await page.locator('#motherLang').selectOption('en');
+              assert.ok((await page.locator('#upgradeInfo').textContent()).includes('Downloading v1.8: 42%'));
+              await page.evaluate(()=>nativeUpgradeState('permission','v1.8',100));
+              assert.equal(await page.locator('#installUpgrade').textContent(),'Continue installation');
+              await page.locator('#motherLang').selectOption('es');
+              assert.equal(await page.locator('#installUpgrade').textContent(),'Continuar instalación');
+              await page.evaluate(()=>nativeUpgradeState('current','v1.7',0));
+              assert.equal(await page.locator('#installUpgrade').isVisible(),false);
               assert.deepEqual(errors,[]);
               console.log('PASS: Chinese, English, Spanish, same-language swap, reload persistence and prior course progress');
             } finally {if(browser)await browser.close();server.close();}
           })().catch(e=>{console.error(e);process.exit(1);});
           NODE
-      - run: gradle :app:assembleDebug --no-daemon
+      - name: Build APK with configured signing key
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            test -n "$ANDROID_KEYSTORE_PASSWORD" && test -n "$ANDROID_KEY_ALIAS" && test -n "$ANDROID_KEY_PASSWORD"
+            umask 077
+            export ANDROID_SIGNING_KEYSTORE="$RUNNER_TEMP/android-signing.jks"
+            trap 'rm -f "$ANDROID_SIGNING_KEYSTORE"' EXIT
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_SIGNING_KEYSTORE"
+          else
+            echo "::warning::No persistent signing key configured; debug APK may not support in-place updates between builds."
+          fi
+          gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: SpanishLearning-APK
           path: app/build/outputs/apk/debug/app-debug.apk
 
   publish:
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v1.6]') }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v1.7]') }}
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -88,11 +128,11 @@ jobs:
         with:
           name: SpanishLearning-APK
           path: release-apk
-      - name: Publish requested V1.6 release
+      - name: Publish requested V1.7 release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mv release-apk/app-debug.apk release-apk/SpanishLearning-v1.6.apk
-          gh release create v1.6 release-apk/SpanishLearning-v1.6.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V1.6" --notes "Fixed the native language selector: interface updates immediately in Chinese, English or Spanish, including when the selected native language matches the current target (the language pair swaps). Existing courses and backup format are preserved. Browser language-switch tests gate this release. Debug-signed APK; physical-device testing and upgrade-signature compatibility remain unverified."
+          mv release-apk/app-debug.apk release-apk/SpanishLearning-v1.7.apk
+          gh release create v1.7 release-apk/SpanishLearning-v1.7.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V1.7" --notes "Adds in-app update discovery, an Upgrade now button, APK download progress, verification of package/version/signature, and Android installation confirmation. UI follows the native language. Browser regression tests cover language switching and update button states. In-place updates require a matching signing key; physical Android download/installation still requires verification."

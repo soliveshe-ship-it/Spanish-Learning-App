@@ -40,6 +40,153 @@ public class MainActivity extends Activity {
     private JSONObject getJson(String url,String token) throws Exception {if(!url.startsWith("https://"))throw new Exception("HTTPS required");java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();try{c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setInstanceFollowRedirects(false);c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","LanguageLearning-Android");if(token!=null)c.setRequestProperty("Authorization","Bearer "+token);if(c.getResponseCode()!=200)throw new Exception("HTTP "+c.getResponseCode());try(InputStream in=c.getInputStream()){return new JSONObject(readText(in));}}finally{c.disconnect();}}
     private void accountStatus(String id,String msg){js("window.nativeAccount("+(id==null?"null":JSONObject.quote(id))+","+JSONObject.quote(msg)+")");}
     private void upgradeStatus(String msg){js("window.nativeUpgradeStatus("+JSONObject.quote(msg)+")");}
+
+    private static final int INSTALL_PERMISSION=104;
+    private static final long APK_LIMIT=64L*1024*1024;
+    private static final String RELEASE_DOWNLOAD="https://github.com/soliveshe-ship-it/Spanish-Learning-App/releases/download/";
+    private String updateTag="", updateUrl="", updateDigest="";
+    private long updateSize=0;
+    private boolean updateBusy=false;
+    private java.io.File verifiedApk;
+    private void updateState(String state,int progress){
+        js("window.nativeUpgradeState("+JSONObject.quote(state)+","+JSONObject.quote(updateTag)+","+progress+")");
+    }
+    private String installedVersion() throws Exception {
+        return getPackageManager().getPackageInfo(getPackageName(),0).versionName;
+    }
+    private static int compareVersion(String a,String b){
+        String[] aa=a.replaceFirst("^[vV]","").split("\\.");
+        String[] bb=b.replaceFirst("^[vV]","").split("\\.");
+        for(int i=0;i<Math.max(aa.length,bb.length);i++){
+            int x=i<aa.length?Integer.parseInt(aa[i]):0,y=i<bb.length?Integer.parseInt(bb[i]):0;
+            if(x!=y)return Integer.compare(x,y);
+        }
+        return 0;
+    }
+    private void checkForUpdate(){
+        if(updateBusy)return;
+        updateBusy=true;updateTag="";updateUrl="";updateDigest="";updateSize=0;verifiedApk=null;
+        updateState("checking",0);
+        new Thread(()->{
+            try{
+                JSONObject release=getJson("https://api.github.com/repos/soliveshe-ship-it/Spanish-Learning-App/releases/latest",null);
+                String tag=release.getString("tag_name"),page=release.optString("html_url");
+                if(!tag.matches("[vV]?\\d+(\\.\\d+){1,3}")||release.optBoolean("draft")||release.optBoolean("prerelease"))throw new Exception("invalid release");
+                boolean newer=compareVersion(tag,installedVersion())>0;
+                String assetUrl="",digest="";long size=0;
+                if(newer){
+                    JSONArray assets=release.optJSONArray("assets");
+                    if(assets!=null)for(int i=0;i<assets.length();i++){
+                        JSONObject a=assets.getJSONObject(i);
+                        String name=a.optString("name"),url=a.optString("browser_download_url");
+                        long len=a.optLong("size",0);
+                        if(name.equals("SpanishLearning-"+tag.toLowerCase(Locale.ROOT)+".apk")&&url.equals(RELEASE_DOWNLOAD+tag+"/"+name)&&len>0&&len<=APK_LIMIT&&"uploaded".equals(a.optString("state"))){
+                            assetUrl=url;digest=a.optString("digest","");size=len;break;
+                        }
+                    }
+                }
+                final String u=assetUrl,d=digest;final long n=size;
+                runOnUiThread(()->{
+                    if(page.startsWith(VERSIONS+"/tag/"))versionUrl=page;
+                    updateTag=tag;updateUrl=u;updateDigest=d;updateSize=n;updateBusy=false;
+                    updateState(!newer?"current":u.isEmpty()?"noApk":"available",0);
+                });
+            }catch(Exception e){runOnUiThread(()->{updateBusy=false;versionUrl=VERSIONS;updateState("checkError",0);});}
+        }).start();
+    }
+    private static boolean allowedDownload(java.net.URL u){
+        String host=u.getHost().toLowerCase(Locale.ROOT);
+        return "https".equals(u.getProtocol())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)&&
+            (host.equals("github.com")||host.endsWith(".githubusercontent.com"));
+    }
+    private java.net.HttpURLConnection openApk(String url) throws Exception {
+        java.net.URL u=new java.net.URL(url);
+        for(int i=0;i<6;i++){
+            if(!allowedDownload(u))throw new Exception("untrusted download host");
+            java.net.HttpURLConnection c=(java.net.HttpURLConnection)u.openConnection();
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);
+            c.setRequestProperty("User-Agent","LanguageLearning-Android");
+            int code=c.getResponseCode();
+            if(code==200)return c;
+            String loc=c.getHeaderField("Location");c.disconnect();
+            if(code<300||code>=400||loc==null)throw new Exception("HTTP "+code);
+            u=new java.net.URL(u,loc);
+        }
+        throw new Exception("redirect limit");
+    }
+    private static String hex(byte[] bytes){
+        StringBuilder b=new StringBuilder();for(byte v:bytes)b.append(String.format(Locale.ROOT,"%02x",v&255));return b.toString();
+    }
+    private static class SignatureMismatch extends Exception {}
+    @SuppressWarnings("deprecation")
+    private void verifyApk(java.io.File apk,String tag) throws Exception {
+        android.content.pm.PackageManager pm=getPackageManager();
+        int flags=android.os.Build.VERSION.SDK_INT>=28?android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES:android.content.pm.PackageManager.GET_SIGNATURES;
+        android.content.pm.PackageInfo incoming=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
+        android.content.pm.PackageInfo current=pm.getPackageInfo(getPackageName(),flags);
+        if(incoming==null||!getPackageName().equals(incoming.packageName)||compareVersion(incoming.versionName,tag)!=0)throw new Exception("invalid package");
+        long a=android.os.Build.VERSION.SDK_INT>=28?incoming.getLongVersionCode():incoming.versionCode;
+        long b=android.os.Build.VERSION.SDK_INT>=28?current.getLongVersionCode():current.versionCode;
+        if(a<=b)throw new Exception("version code must increase");
+        android.content.pm.Signature[] is=android.os.Build.VERSION.SDK_INT>=28?(incoming.signingInfo==null?null:incoming.signingInfo.getApkContentsSigners()):incoming.signatures;
+        android.content.pm.Signature[] cs=android.os.Build.VERSION.SDK_INT>=28?(current.signingInfo==null?null:current.signingInfo.getApkContentsSigners()):current.signatures;
+        if(is==null||cs==null||is.length==0||!new java.util.HashSet<>(java.util.Arrays.asList(is)).equals(new java.util.HashSet<>(java.util.Arrays.asList(cs))))throw new SignatureMismatch();
+    }
+    private void beginUpgrade(){
+        if(updateBusy||updateUrl.isEmpty())return;
+        if(verifiedApk!=null&&verifiedApk.isFile()){installVerifiedApk();return;}
+        updateBusy=true;updateState("downloading",0);
+        final String url=updateUrl,tag=updateTag,digest=updateDigest;final long expected=updateSize;
+        new Thread(()->{
+            java.io.File dir=new java.io.File(getCacheDir(),"updates"),partial=new java.io.File(dir,"update.part"),apk=new java.io.File(dir,"update.apk");
+            try{
+                if(!dir.isDirectory()&&!dir.mkdirs())throw new Exception("storage");
+                java.net.HttpURLConnection c=openApk(url);
+                java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");
+                long total=0;int last=-1;
+                try(InputStream in=c.getInputStream();OutputStream out=new java.io.FileOutputStream(partial)){
+                    byte[] buf=new byte[32768];int n;
+                    while((n=in.read(buf))!=-1){
+                        total+=n;if(total>APK_LIMIT||total>expected)throw new Exception("size");
+                        out.write(buf,0,n);md.update(buf,0,n);
+                        int p=(int)(100*total/expected);
+                        if(p!=last){last=p;updateState("downloading",p);}
+                    }
+                }finally{c.disconnect();}
+                if(total!=expected)throw new Exception("incomplete download");
+                if(digest!=null&&digest.startsWith("sha256:")&&!digest.equalsIgnoreCase("sha256:"+hex(md.digest())))throw new Exception("checksum mismatch");
+                if(apk.exists()&&!apk.delete())throw new Exception("storage");
+                if(!partial.renameTo(apk))throw new Exception("storage");
+                updateState("verifying",100);
+                verifyApk(apk,tag);
+                runOnUiThread(()->{updateBusy=false;verifiedApk=apk;installVerifiedApk();});
+            }catch(SignatureMismatch e){
+                partial.delete();apk.delete();runOnUiThread(()->{updateBusy=false;updateState("signatureMismatch",0);});
+            }catch(Exception e){
+                partial.delete();apk.delete();runOnUiThread(()->{updateBusy=false;updateState("downloadError",0);});
+            }
+        }).start();
+    }
+    private void installVerifiedApk(){
+        if(verifiedApk==null||!verifiedApk.isFile()){updateState("downloadError",0);return;}
+        try{
+            verifyApk(verifiedApk,updateTag);
+            if(!getPackageManager().canRequestPackageInstalls()){
+                updateState("permission",100);
+                startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),INSTALL_PERMISSION);
+                return;
+            }
+            Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".updates",verifiedApk);
+            Intent i=new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri,"application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setClipData(ClipData.newRawUri("APK",uri));
+            updateState("installer",100);
+            startActivity(i);
+        }catch(SignatureMismatch e){updateState("signatureMismatch",0);}
+        catch(Exception e){updateState("installError",100);}
+    }
+
     private void openExternal(String url){runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){upgradeStatus("无法打开浏览器，请检查设备设置。");}});}
     private void startLogin(String method){
         if(!"email".equals(method)&&!"phone".equals(method)&&!"login".equals(method))return;
@@ -169,11 +316,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void login(String method){runOnUiThread(()->startLogin(method));}
         @JavascriptInterface public void logout(){runOnUiThread(()->{if(loginBusy)return;accountId="guest";accountStatus("guest","已退出本机账号 · 访客模式");});}
         @JavascriptInterface public void openVersions(){openExternal(versionUrl);}
-        @JavascriptInterface public void checkUpgrade(){new Thread(()->{try{
-            JSONObject r=getJson("https://api.github.com/repos/soliveshe-ship-it/Spanish-Learning-App/releases/latest",null);String tag=r.optString("tag_name");String url=r.optString("html_url");if(url.startsWith("https://github.com/soliveshe-ship-it/Spanish-Learning-App/releases/"))versionUrl=url;
-            String[] v=tag.replaceFirst("^[vV]","").split("\\.");boolean newer=Integer.parseInt(v[0])>1||(Integer.parseInt(v[0])==1&&v.length>1&&Integer.parseInt(v[1])>6);
-            upgradeStatus(newer?"发现新版本 "+tag+"，点击查看版本下载安装。":"当前版本 V1.6；最新发布 "+tag+"。");
-        }catch(Exception e){versionUrl=VERSIONS;upgradeStatus("未能确认正式发布版本，请点击查看版本与安装包（GitHub Releases）。");}}).start();}
+        @JavascriptInterface public void checkUpgrade(){runOnUiThread(()->checkForUpdate());}
+        @JavascriptInterface public void startUpgrade(){runOnUiThread(()->beginUpgrade());}
         @JavascriptInterface public void exportBackup(String json) { runOnUiThread(() -> {
             pendingBackup=json; Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("application/json"); i.putExtra(Intent.EXTRA_TITLE,"language_learning_backup.json");
             try { startActivityForResult(i,EXPORT); } catch(Exception e){ backupStatus("无法打开备份文件选择器",true); }
@@ -187,6 +331,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if(request==LOGIN){finishLogin(data);return;}
+        if(request==INSTALL_PERMISSION){if(verifiedApk!=null&&getPackageManager().canRequestPackageInstalls())installVerifiedApk();else updateState("permission",100);return;}
         if(result!=RESULT_OK || data==null || data.getData()==null) { if(request==EXPORT)pendingBackup=null; return; }
         Uri uri=data.getData();
         if(request==EXPORT) {
