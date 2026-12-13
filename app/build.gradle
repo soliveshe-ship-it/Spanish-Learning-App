@@ -24,4 +24,8 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
-dependencies { implementation 'net.openid:appauth:0.11.1'; implementation 'androidx.core:core:1.13.1' }
+dependencies {
+    implementation 'net.openid:appauth:0.11.1'
+    implementation 'androidx.core:core:1.13.1'
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+}
