@@ -1,4 +1,4 @@
-# 西语记忆助手 Android 1.3
+# 西语记忆助手 Android 1.4
 
 这是可构建的 Android 工程源码，**不是已编译 APK**。内置原本地 HTML 学习页面、词库、例句和新词储备。采用 Android 原生 TextToSpeech，优先本地拉美语音，支持正常和慢速朗读，不生成语音文件；应用本身不申请网络权限。语音引擎由手机提供，可能需要安装语音包。
 
@@ -11,7 +11,7 @@
 4. 安装 `app/build/outputs/apk/debug/app-debug.apk`。
 
 ### GitHub Actions（无需在电脑安装 Android SDK）
-1. 创建一个 GitHub 仓库（建议私有），将本工程的全部内容（包括 `.github/workflows/build-apk.yml`）上传到仓库根目录。不要公开私人词库。
+1. 创建一个私有 GitHub 仓库，将本工程的全部内容（包括 `.github/workflows/build-apk.yml`）上传到仓库根目录。不要公开私人词库。
 2. 打开 Actions > Build Android APK > Run workflow。成功后，在该次运行的 Artifacts 下载 SpanishLearning-APK，解压得到 app-debug.apk。
 3. 将 APK 发到安卓手机。允许来自该文件管理器的安装权限后即可安装。
 
@@ -21,3 +21,5 @@
 - 点击记忆按钮即在应用内保存。例句窗口可调用安卓语音。备份及导入使用系统文件选择器；同步指令可复制给 ChatGPT。
 - 调试 APK 的签名来自构建机器；若以后用不同机器的调试签名安装更新，需要先导出备份，卸载旧版再安装。长期使用建议采用固定私有发布签名。
 - 当前工程尚未在安卓 SDK 中完成编译或手机安装测试；请以实际构建和运行结果为准。
+
+V1.4：新增三种学习场景；默认自动按待记词数切换（≤50：15新5旧；51–100：10新10旧；>100：2新18旧）。手动选择可关闭自动切换，设置下轮生效。
