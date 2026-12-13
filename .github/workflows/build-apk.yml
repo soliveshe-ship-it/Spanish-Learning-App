@@ -22,6 +22,55 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Test language selection in Chromium
+        shell: bash
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+          node <<'NODE'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          const http=require('node:http');
+          const fs=require('node:fs');
+          const html=fs.readFileSync('app/src/main/assets/index.html');
+          (async()=>{
+            const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);});
+            await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+            let browser;
+            try {
+              browser=await chromium.launch({headless:true});
+              const page=await browser.newPage();
+              const errors=[];
+              page.on('pageerror',e=>errors.push(e.message));
+              await page.goto('http://127.0.0.1:'+server.address().port);
+              async function check(lang,mother,target,heading,refresh,settings){
+                assert.equal(await page.locator('html').getAttribute('lang'),lang);
+                assert.equal(await page.locator('#motherLang').inputValue(),mother);
+                assert.equal(await page.locator('#targetLang').inputValue(),target);
+                assert.equal(await page.locator('h1').textContent(),heading);
+                assert.ok((await page.locator('#refresh').textContent()).includes(refresh));
+                assert.equal(await page.locator('#settingsDialog .head h2').textContent(),settings);
+                assert.equal(await page.locator('#googleLogin,#wechatLogin').count(),0);
+              }
+              await check('zh-CN','zh','es','语言记忆助手','刷新','学习与语音设置');
+              const initialKnown=await page.locator('#known').textContent();
+              await page.locator('#settings').evaluate(e=>e.click());
+              await page.locator('#motherLang').selectOption('en');
+              await check('en-US','en','es','Language Memory Assistant','Refresh','Learning and voice settings');
+              await page.locator('#motherLang').selectOption('es');
+              await check('es-MX','es','en','Asistente de idiomas','Renovar','Ajustes de aprendizaje y voz');
+              await page.reload();
+              await check('es-MX','es','en','Asistente de idiomas','Renovar','Ajustes de aprendizaje y voz');
+              await page.locator('#settings').evaluate(e=>e.click());
+              await page.locator('#motherLang').selectOption('zh');
+              await check('zh-CN','zh','en','语言记忆助手','刷新','学习与语音设置');
+              await page.locator('#targetLang').selectOption('es');
+              assert.equal(await page.locator('#known').textContent(),initialKnown);
+              assert.deepEqual(errors,[]);
+              console.log('PASS: Chinese, English, Spanish, same-language swap, reload persistence and prior course progress');
+            } finally {if(browser)await browser.close();server.close();}
+          })().catch(e=>{console.error(e);process.exit(1);});
+          NODE
       - run: gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
@@ -29,7 +78,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
   publish:
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v1.5]') }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v1.6]') }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -39,11 +88,11 @@ jobs:
         with:
           name: SpanishLearning-APK
           path: release-apk
-      - name: Publish requested V1.5 release
+      - name: Publish requested V1.6 release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mv release-apk/app-debug.apk release-apk/SpanishLearning-v1.5.apk
-          gh release create v1.5 release-apk/SpanishLearning-v1.5.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V1.5" --notes "Chinese, English and Spanish interface follows the native language setting. Email and phone registration and standard sign-in are retained; Google and WeChat sign-in entry points are removed. Android debug-signed APK; device installation, authentication provider configuration and upgrade compatibility still require verification."
+          mv release-apk/app-debug.apk release-apk/SpanishLearning-v1.6.apk
+          gh release create v1.6 release-apk/SpanishLearning-v1.6.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V1.6" --notes "Fixed the native language selector: interface updates immediately in Chinese, English or Spanish, including when the selected native language matches the current target (the language pair swaps). Existing courses and backup format are preserved. Browser language-switch tests gate this release. Debug-signed APK; physical-device testing and upgrade-signature compatibility remain unverified."
