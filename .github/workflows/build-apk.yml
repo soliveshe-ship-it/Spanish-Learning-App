@@ -71,7 +71,13 @@ jobs:
               assert.equal(await page.locator('#known').textContent(),initialKnown);
               await first.locator('.example').click();
               assert.equal(await page.locator('#exampleDialog').evaluate(e=>e.open),true);
+              assert.equal(await page.locator('#closeExampleBottom').textContent(),'关闭');
+              assert.equal(await page.locator('#closeExampleBottom').isVisible(),true);
+              await page.locator('#closeExampleBottom').click();
+              assert.equal(await page.locator('#exampleDialog').evaluate(e=>e.open),false);
+              await first.locator('.example').click();
               await page.locator('#closeExample').click();
+              assert.equal(await page.locator('#exampleDialog').evaluate(e=>e.open),false);
               await page.locator('#modeTest').click();
               assert.equal(await first.locator('.meaning').count(),1);
               assert.equal(await first.locator('.direct-speak').isVisible(),true);
@@ -83,9 +89,11 @@ jobs:
               await page.locator('#motherLang').selectOption('en');
               await check('en-US','en','es','Language Memory Assistant','Refresh','Learning and voice settings');
               assert.ok((await page.locator('.wordrow .direct-speak').first().getAttribute('aria-label')).startsWith('Read aloud:'));
+              assert.equal(await page.locator('#closeExampleBottom').textContent(),'Close');
               await page.locator('#motherLang').selectOption('es');
               await check('es-MX','es','en','Asistente de idiomas','Renovar','Ajustes de aprendizaje y voz');
               assert.ok((await page.locator('.wordrow .direct-speak').first().getAttribute('aria-label')).startsWith('Escuchar:'));
+              assert.equal(await page.locator('#closeExampleBottom').textContent(),'Cerrar');
               await page.reload();
               await check('es-MX','es','en','Asistente de idiomas','Renovar','Ajustes de aprendizaje y voz');
               await page.locator('#settings').evaluate(e=>e.click());
@@ -99,21 +107,21 @@ jobs:
               });
               await page.locator('#upgrade').click();
               assert.equal(await page.locator('#installUpgrade').isVisible(),false);
-              await page.evaluate(()=>nativeUpgradeState('available','v2.0',0));
+              await page.evaluate(()=>nativeUpgradeState('available','v2.1',0));
               assert.equal(await page.locator('#installUpgrade').textContent(),'立即升级');
               assert.equal(await page.locator('#installUpgrade').isVisible(),true);
               await page.locator('#installUpgrade').click();
               assert.deepEqual(await page.evaluate(()=>updateCalls),['check','start']);
-              await page.evaluate(()=>nativeUpgradeState('downloading','v2.0',42));
+              await page.evaluate(()=>nativeUpgradeState('downloading','v2.1',42));
               assert.equal(await page.locator('#upgradeProgress').isVisible(),true);
               assert.equal(await page.locator('#upgradeProgress').evaluate(e=>e.value),42);
               await page.locator('#motherLang').selectOption('en');
-              assert.ok((await page.locator('#upgradeInfo').textContent()).includes('Downloading v2.0: 42%'));
-              await page.evaluate(()=>nativeUpgradeState('permission','v2.0',100));
+              assert.ok((await page.locator('#upgradeInfo').textContent()).includes('Downloading v2.1: 42%'));
+              await page.evaluate(()=>nativeUpgradeState('permission','v2.1',100));
               assert.equal(await page.locator('#installUpgrade').textContent(),'Continue installation');
               await page.locator('#motherLang').selectOption('es');
               assert.equal(await page.locator('#installUpgrade').textContent(),'Continuar instalación');
-              await page.evaluate(()=>nativeUpgradeState('current','v1.9',0));
+              await page.evaluate(()=>nativeUpgradeState('current','v2.0',0));
               assert.equal(await page.locator('#installUpgrade').isVisible(),false);
               assert.deepEqual(errors,[]);
               console.log('PASS: Chinese, English, Spanish, same-language swap, reload persistence and prior course progress');
@@ -145,7 +153,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
   publish:
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v1.9]') }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v2.0]') }}
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -155,11 +163,11 @@ jobs:
         with:
           name: SpanishLearning-APK
           path: release-apk
-      - name: Publish requested V1.9 release
+      - name: Publish requested V2.0 release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mv release-apk/app-debug.apk release-apk/SpanishLearning-v1.9.apk
-          gh release create v1.9 release-apk/SpanishLearning-v1.9.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V1.9" --notes "Adds a separate word pronunciation button immediately after Example on each main-screen word row and vocabulary search result. Tap to hear the word without opening the example dialog. Preserves existing multilingual UI, learning progress and in-app update functionality. Browser tests check pronunciation bridge calls, button order and example dialog behavior. Physical-device audio and same-signature upgrades remain unverified."
+          mv release-apk/app-debug.apk release-apk/SpanishLearning-v2.0.apk
+          gh release create v2.0 release-apk/SpanishLearning-v2.0.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V2.0" --notes "Adds a bottom-right Close button to the example dialog, while retaining the top-right close button. Both stop audio on close. Chinese, English and Spanish labels follow the native language. Existing word pronunciation, learning progress and in-app update functionality are retained. Browser regression tests gate release; physical-device verification remains pending."
