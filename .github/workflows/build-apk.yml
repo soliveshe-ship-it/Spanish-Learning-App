@@ -54,11 +54,38 @@ jobs:
               }
               await check('zh-CN','zh','es','语言记忆助手','刷新','学习与语音设置');
               const initialKnown=await page.locator('#known').textContent();
+              await page.setViewportSize({width:360,height:800});
+              await page.evaluate(()=>{
+                window.spoken=[];
+                window.AndroidApp={stop(){},voices(){return '[]';},speak(word,rate,voice,out,lang){spoken.push({word,rate,out,lang});nativeSpeechStatus(out,'朗读结束');}};
+              });
+              const first=page.locator('#lesson .wordrow').first();
+              const word=await first.locator('.word').textContent();
+              assert.equal(await first.locator('.example').textContent(),'例句');
+              assert.equal(await first.locator('.example + .direct-speak').count(),1);
+              assert.equal(await first.locator('.direct-speak + .mark').count(),1);
+              await first.locator('.direct-speak').click();
+              assert.deepEqual(await page.evaluate(()=>spoken),[{word,rate:1,out:'mainAudioStatus',lang:'es'}]);
+              assert.equal(await page.locator('#exampleDialog').evaluate(e=>e.open),false);
+              assert.equal(await page.locator('#mainAudioStatus').textContent(),'朗读结束');
+              assert.equal(await page.locator('#known').textContent(),initialKnown);
+              await first.locator('.example').click();
+              assert.equal(await page.locator('#exampleDialog').evaluate(e=>e.open),true);
+              await page.locator('#closeExample').click();
+              await page.locator('#modeTest').click();
+              assert.equal(await first.locator('.meaning').count(),1);
+              assert.equal(await first.locator('.direct-speak').isVisible(),true);
+              assert.ok(await first.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+              await page.locator('#modeDefault').click();
+              await page.evaluate(()=>{delete window.AndroidApp;});
+              await page.setViewportSize({width:800,height:900});
               await page.locator('#settings').evaluate(e=>e.click());
               await page.locator('#motherLang').selectOption('en');
               await check('en-US','en','es','Language Memory Assistant','Refresh','Learning and voice settings');
+              assert.ok((await page.locator('.wordrow .direct-speak').first().getAttribute('aria-label')).startsWith('Read aloud:'));
               await page.locator('#motherLang').selectOption('es');
               await check('es-MX','es','en','Asistente de idiomas','Renovar','Ajustes de aprendizaje y voz');
+              assert.ok((await page.locator('.wordrow .direct-speak').first().getAttribute('aria-label')).startsWith('Escuchar:'));
               await page.reload();
               await check('es-MX','es','en','Asistente de idiomas','Renovar','Ajustes de aprendizaje y voz');
               await page.locator('#settings').evaluate(e=>e.click());
@@ -72,21 +99,21 @@ jobs:
               });
               await page.locator('#upgrade').click();
               assert.equal(await page.locator('#installUpgrade').isVisible(),false);
-              await page.evaluate(()=>nativeUpgradeState('available','v1.9',0));
+              await page.evaluate(()=>nativeUpgradeState('available','v2.0',0));
               assert.equal(await page.locator('#installUpgrade').textContent(),'立即升级');
               assert.equal(await page.locator('#installUpgrade').isVisible(),true);
               await page.locator('#installUpgrade').click();
               assert.deepEqual(await page.evaluate(()=>updateCalls),['check','start']);
-              await page.evaluate(()=>nativeUpgradeState('downloading','v1.9',42));
+              await page.evaluate(()=>nativeUpgradeState('downloading','v2.0',42));
               assert.equal(await page.locator('#upgradeProgress').isVisible(),true);
               assert.equal(await page.locator('#upgradeProgress').evaluate(e=>e.value),42);
               await page.locator('#motherLang').selectOption('en');
-              assert.ok((await page.locator('#upgradeInfo').textContent()).includes('Downloading v1.9: 42%'));
-              await page.evaluate(()=>nativeUpgradeState('permission','v1.9',100));
+              assert.ok((await page.locator('#upgradeInfo').textContent()).includes('Downloading v2.0: 42%'));
+              await page.evaluate(()=>nativeUpgradeState('permission','v2.0',100));
               assert.equal(await page.locator('#installUpgrade').textContent(),'Continue installation');
               await page.locator('#motherLang').selectOption('es');
               assert.equal(await page.locator('#installUpgrade').textContent(),'Continuar instalación');
-              await page.evaluate(()=>nativeUpgradeState('current','v1.8',0));
+              await page.evaluate(()=>nativeUpgradeState('current','v1.9',0));
               assert.equal(await page.locator('#installUpgrade').isVisible(),false);
               assert.deepEqual(errors,[]);
               console.log('PASS: Chinese, English, Spanish, same-language swap, reload persistence and prior course progress');
@@ -118,7 +145,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
   publish:
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v1.8]') }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v1.9]') }}
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -128,11 +155,11 @@ jobs:
         with:
           name: SpanishLearning-APK
           path: release-apk
-      - name: Publish requested V1.8 release
+      - name: Publish requested V1.9 release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mv release-apk/app-debug.apk release-apk/SpanishLearning-v1.8.apk
-          gh release create v1.8 release-apk/SpanishLearning-v1.8.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V1.8" --notes "V1.8 is a version-increment release for testing the in-app update flow from V1.7. Existing features, learning records and multilingual settings are preserved. Browser regression tests gate release. In-place Android updates require a matching signing key; physical-device installation remains unverified."
+          mv release-apk/app-debug.apk release-apk/SpanishLearning-v1.9.apk
+          gh release create v1.9 release-apk/SpanishLearning-v1.9.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V1.9" --notes "Adds a separate word pronunciation button immediately after Example on each main-screen word row and vocabulary search result. Tap to hear the word without opening the example dialog. Preserves existing multilingual UI, learning progress and in-app update functionality. Browser tests check pronunciation bridge calls, button order and example dialog behavior. Physical-device audio and same-signature upgrades remain unverified."
