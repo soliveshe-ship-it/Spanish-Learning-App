@@ -123,6 +123,71 @@ jobs:
               assert.equal(await page.locator('#installUpgrade').textContent(),'Continuar instalación');
               await page.evaluate(()=>nativeUpgradeState('current','v2.0',0));
               assert.equal(await page.locator('#installUpgrade').isVisible(),false);
+              // A guest who has exhausted the entire old 71-word reserve must still get new words.
+              await page.evaluate(()=>{
+                if($('settingsDialog').open)$('settingsDialog').close();
+                target='es';mother='zh';profile='guest';configure();
+                state=clone(INITIAL);
+                const seen=new Set(state.words.map(w=>w.word.toLowerCase()));
+                for(const [word] of NEW){if(!seen.has(word.toLowerCase())){state.words.push({word,status:'pending'});seen.add(word.toLowerCase());}}
+                state.auto_scene=false;state.learning_scene=1;
+                localStorage.setItem(pref(),pair());save();render();
+                window.assertUnusedReserve=pool.filter(r=>!seen.has(r[0].toLowerCase())).length;
+              });
+              assert.ok(await page.evaluate(()=>assertUnusedReserve)>=200);
+              async function refreshAndCheck(scene,fresh,review){
+                await page.locator('#settings').evaluate(e=>e.click());
+                await page.locator('#scene').selectOption(String(scene));
+                await page.locator('#closeSettings').click();
+                const before=await page.evaluate(()=>Object.fromEntries(state.words.map(w=>[w.word.toLowerCase(),w.status])));
+                await page.locator('#refresh').click();
+                const actual=await page.evaluate(()=>({round:state.last_round,words:state.words,auto:state.auto_scene,headings:[...document.querySelectorAll('#lesson h2')].map(e=>e.textContent)}));
+                const words=actual.round.words;
+                assert.equal(actual.auto,false);
+                assert.equal(actual.round.scene,scene);
+                assert.equal(actual.round.review_count,review);
+                assert.equal(words.length,review+fresh);
+                assert.equal(new Set(words.map(w=>w.toLowerCase())).size,words.length);
+                for(const w of words.slice(0,review))assert.equal(before[w.toLowerCase()],'pending');
+                for(const w of words.slice(review))assert.equal(before[w.toLowerCase()],undefined);
+                for(const w of actual.words)if(before[w.word.toLowerCase()]!==undefined)assert.equal(w.status,before[w.word.toLowerCase()]);
+                assert.equal(actual.headings[0],review+'个随机复习单词');
+                assert.equal(actual.headings[1],fresh+'个新单词');
+                assert.equal(await page.locator('#lesson .wordrow').count(),fresh+review);
+                if(fresh){
+                  const newRow=page.locator('#lesson .wordrow').nth(review);
+                  await newRow.locator('.example').click();
+                  assert.ok(await page.locator('#examples .sample').count()>0);
+                  assert.ok(!(await page.locator('#definition').textContent()).includes('未收录'));
+                  await page.locator('#closeExampleBottom').click();
+                }
+              }
+              await refreshAndCheck(1,15,5);
+              await page.reload();
+              assert.equal(await page.evaluate(()=>state.last_round.review_count),5);
+              assert.equal(await page.locator('#lesson .wordrow').count(),20);
+              await refreshAndCheck(1,15,5);
+              await refreshAndCheck(2,10,10);
+              await refreshAndCheck(3,2,18);
+              // Exhaust all new words: show only the five permitted review words, never 20.
+              await page.evaluate(()=>{
+                const seen=new Set(state.words.map(w=>w.word.toLowerCase()));
+                for(const [word] of pool)if(!seen.has(word.toLowerCase())){state.words.push({word,status:'pending'});seen.add(word.toLowerCase());}
+                render();
+              });
+              await refreshAndCheck(1,0,5);
+              assert.ok((await page.locator('#notice').textContent()).includes('不增加复习词补齐新词'));
+              // Fewer than five pending words: don't repeat learned words or exceed new quota.
+              await page.evaluate(()=>{state=emptyCourse();state.words=[{word:pool[0][0],status:'known'},{word:pool[1][0],status:'pending'}];render();});
+              await refreshAndCheck(1,15,1);
+              // Every target language can produce 15 fresh words and proper examples.
+              assert.equal(await page.evaluate(()=>{
+                const originalState=state,originalTarget=target,originalMother=mother;
+                let passed=true;
+                for(const p of COURSES){[target,mother]=p.split('-');configure();state=emptyCourse();const {fresh,old}=pickWords(1);passed=passed&&fresh.length===15&&old.length===0&&fresh.every(w=>DICT[w.toLowerCase()]?.length>=4);}
+                target=originalTarget;mother=originalMother;state=originalState;configure();return passed;
+              }),true);
+              console.log('PASS: exact scene quotas, depleted reserve, no known/repeated words, fresh examples, all supported language pairs');
               assert.deepEqual(errors,[]);
               console.log('PASS: Chinese, English, Spanish, same-language swap, reload persistence and prior course progress');
             } finally {if(browser)await browser.close();server.close();}
@@ -153,7 +218,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
   publish:
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v2.0]') }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v2.1]') }}
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -163,11 +228,11 @@ jobs:
         with:
           name: SpanishLearning-APK
           path: release-apk
-      - name: Publish requested V2.0 release
+      - name: Publish requested V2.1 release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mv release-apk/app-debug.apk release-apk/SpanishLearning-v2.0.apk
-          gh release create v2.0 release-apk/SpanishLearning-v2.0.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V2.0" --notes "Adds a bottom-right Close button to the example dialog, while retaining the top-right close button. Both stop audio on close. Chinese, English and Spanish labels follow the native language. Existing word pronunciation, learning progress and in-app update functionality are retained. Browser regression tests gate release; physical-device verification remains pending."
+          mv release-apk/app-debug.apk release-apk/SpanishLearning-v2.1.apk
+          gh release create v2.1 release-apk/SpanishLearning-v2.1.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Spanish Learning APP V2.1" --notes "Fixes learning scene word quotas: 15 new + 5 review, 10 + 10, and 2 + 18. Adds 200 multilingual vocabulary entries with examples and includes the existing trilingual reserve for Spanish study. No review-word substitution when fresh words run out. Existing progress and settings are retained. Automated browser regression tests gate release; physical-device verification remains pending."
